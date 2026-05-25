@@ -113,33 +113,22 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # ── Build ────────────────────────────────────────────────────────────
-      - name: Package chart
-        run: ./gradlew helmPackage helmSourceArchive
-        # Produces:
-        #   build/helm/webapp-<version>.tgz
-        #   build/helm/webapp-<version>-source.zip
-
       # ── GitHub Packages ──────────────────────────────────────────────────
+      # helmPublishGitHub depends on helmPackage, so no separate package step needed.
       - name: Publish to GitHub Packages
         run: ./gradlew helmPublishGitHub
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # GITHUB_ACTOR and GITHUB_REPOSITORY_OWNER are set automatically by GitHub Actions
 
-      # ── Git tag ──────────────────────────────────────────────────────────
-      # Tag before the GitHub Release so the Release API finds the annotated
-      # tag already on the remote instead of creating a lightweight one.
-      - name: Tag release
-        run: ./gradlew helmTag -PhelmTagPush=true
-        # Creates an annotated tag (git tag -a) and pushes it to origin.
-        # Push is skipped automatically with a warning on non-main/release
-        # branches — the branch guard in helmTag provides a safety net even
-        # though this step only runs when the outer `if` passes.
-
-      # ── GitHub Release ───────────────────────────────────────────────────
-      - name: Create GitHub Release
-        run: ./gradlew helmRelease
+      # ── GitHub Release + Git tag ─────────────────────────────────────────
+      # Both tasks run in a single Gradle invocation so resolveChartVersion()
+      # is called once at configuration time — before helmTag creates the
+      # annotated tag — ensuring both tasks use the same version number.
+      # helmTag depends on helmPackage, so the packaged .tgz is built first,
+      # then helmRelease uploads it, then the tag is pushed to origin.
+      - name: Create GitHub Release and tag
+        run: ./gradlew helmRelease helmTag -PhelmTagPush=true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # GITHUB_REPOSITORY is set automatically by GitHub Actions
