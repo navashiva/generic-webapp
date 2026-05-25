@@ -35,6 +35,9 @@ tasks.register("helmRelease") {
     description = "Publish a GitHub Release with chart .tgz + source zip  (${helm.packageName})"
     group       = "helm"
     dependsOn("helmPackage", "helmSourceArchive")
+    // When helmTag is also in the build, ensure the annotated tag is pushed first so
+    // the GitHub Release API reuses it rather than auto-creating a lightweight tag.
+    mustRunAfter("helmTag")
 
     doLast {
         // ── Branch guard ───────────────────────────────────────────────────────
