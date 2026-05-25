@@ -1,0 +1,123 @@
+{{- if .Values.database.enabled }}
+{{- if not (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "clusters.postgresql.cnpg.io") }}
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+PREREQUISITE MISSING — CloudNativePG operator is not installed.
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+The database.enabled=true setting requires the CloudNativePG operator
+(postgresql.cnpg.io/v1 CRDs) to be present in the cluster BEFORE
+this chart is installed. Install it once per cluster:
+
+  helm repo add cnpg https://cloudnative-pg.github.io/charts
+  helm upgrade --install cnpg cnpg/cloudnative-pg \
+    --namespace cnpg-system --create-namespace --wait
+
+Then re-run your helm install/upgrade for this release.
+
+To deploy without a database (external DB), set:
+  database:
+    enabled: false
+{{- end }}
+{{- end }}
+Thank you for installing {{ .Chart.Name }} {{ .Chart.Version }}!
+
+Release:   {{ .Release.Name }}
+Namespace: {{ .Release.Namespace }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+COMPONENTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+{{- if .Values.frontend.enabled }}
+
+Frontend (React/Nginx):
+  Service: {{ include "webapp.frontend.name" . }}.{{ .Release.Namespace }}.svc:{{ .Values.frontend.service.port }}
+  {{- if .Values.frontend.ingress.enabled }}
+  {{- range .Values.frontend.ingress.hosts }}
+  URL:     http{{ if $.Values.frontend.ingress.tls }}s{{ end }}://{{ .host }}
+  {{- end }}
+  {{- else }}
+  Port-forward:
+    kubectl port-forward -n {{ .Release.Namespace }} \
+      svc/{{ include "webapp.frontend.name" . }} 8080:{{ .Values.frontend.service.port }}
+    Open: http://localhost:8080
+  {{- end }}
+{{- end }}
+{{- if .Values.backend.enabled }}
+
+Backend (FastAPI):
+  Service: {{ include "webapp.backend.name" . }}.{{ .Release.Namespace }}.svc:{{ .Values.backend.service.port }}
+  {{- if .Values.backend.ingress.enabled }}
+  {{- range .Values.backend.ingress.hosts }}
+  URL:     http{{ if $.Values.backend.ingress.tls }}s{{ end }}://{{ .host }}
+  {{- end }}
+  {{- else }}
+  Port-forward:
+    kubectl port-forward -n {{ .Release.Namespace }} \
+      svc/{{ include "webapp.backend.name" . }} 8000:{{ .Values.backend.service.port }}
+    Open: http://localhost:8000
+  {{- end }}
+{{- end }}
+{{- if .Values.database.enabled }}
+
+Database (CloudNativePG):
+  Cluster:    {{ include "webapp.database.name" . }}
+  App secret: {{ include "webapp.database.appSecretName" . }}
+  Port-forward (read-write primary):
+    kubectl port-forward -n {{ .Release.Namespace }} \
+      svc/{{ include "webapp.database.name" . }}-rw 5432:5432
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+MIGRATIONS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+{{- if .Values.migrations.enabled }}
+
+Migrations are ENABLED (Helm hook: post-install, pre-upgrade).
+
+  Job: {{ include "webapp.fullname" . }}-migrations
+  Cmd: {{ .Values.migrations.command | join " " }}
+
+IMPORTANT — first install: use --wait so the CloudNativePG cluster is
+fully initialised before the migration Job runs:
+
+  helm upgrade --install {{ .Release.Name }} <chart> --wait -n {{ .Release.Namespace }}
+
+Check logs:
+  kubectl logs -n {{ .Release.Namespace }} \
+    -l app.kubernetes.io/component=migrations --tail=200
+{{- else }}
+
+Migrations are DISABLED (default).
+To enable for fastapi/full-stack-fastapi-template:
+
+  migrations:
+    enabled: true
+    command: ["bash", "scripts/prestart.sh"]
+
+Then upgrade with --wait so the DB is ready before the Job runs:
+
+  helm upgrade {{ .Release.Name }} <chart> --wait -n {{ .Release.Namespace }}
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SENSITIVE SECRETS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+{{- if not .Values.backend.existingSecret }}
+
+WARNING: backend.existingSecret is not set.
+The backend expects SECRET_KEY and FIRST_SUPERUSER_PASSWORD at runtime.
+
+Create the secret, then set backend.existingSecret in your values:
+
+  kubectl create secret generic {{ include "webapp.fullname" . }}-secrets \
+    --from-literal=SECRET_KEY=$(openssl rand -hex 32) \
+    --from-literal=FIRST_SUPERUSER_PASSWORD='<strong-password>' \
+    -n {{ .Release.Namespace }}
+
+  # values.yaml
+  backend:
+    existingSecret: {{ include "webapp.fullname" . }}-secrets
+{{- else }}
+
+Sensitive secret: {{ .Values.backend.existingSecret }} (configured)
+{{- end }}

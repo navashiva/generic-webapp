@@ -1,0 +1,79 @@
+suite: Backend ConfigMap
+templates:
+  - templates/configmap.yaml
+
+tests:
+  - it: should render a ConfigMap when backend is enabled
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - isAPIVersion:
+          of: v1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-webapp-backend
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: backend
+
+  - it: should contain all env var keys expected by fastapi/full-stack-fastapi-template
+    asserts:
+      - isNotNull:
+          path: data.PROJECT_NAME
+      - isNotNull:
+          path: data.ENVIRONMENT
+      - isNotNull:
+          path: data.API_V1_STR
+      - isNotNull:
+          path: data.BACKEND_CORS_ORIGINS
+      - isNotNull:
+          path: data.ACCESS_TOKEN_EXPIRE_MINUTES
+      - isNotNull:
+          path: data.FIRST_SUPERUSER
+      - isNotNull:
+          path: data.FRONTEND_HOST
+
+  - it: should use default values from values.yaml
+    asserts:
+      - equal:
+          path: data.ENVIRONMENT
+          value: production
+      - equal:
+          path: data.API_V1_STR
+          value: /api/v1
+      - equal:
+          path: data.ACCESS_TOKEN_EXPIRE_MINUTES
+          value: "11520"
+
+  - it: should reflect overridden config values
+    set:
+      backend.config.projectName: "My App"
+      backend.config.environment: staging
+      backend.config.corsOrigins: "https://app.example.com,https://admin.example.com"
+      backend.config.firstSuperuser: ops@example.com
+      backend.config.frontendHost: "https://app.example.com"
+    asserts:
+      - equal:
+          path: data.PROJECT_NAME
+          value: My App
+      - equal:
+          path: data.ENVIRONMENT
+          value: staging
+      - equal:
+          path: data.BACKEND_CORS_ORIGINS
+          value: "https://app.example.com,https://admin.example.com"
+      - equal:
+          path: data.FIRST_SUPERUSER
+          value: ops@example.com
+      - equal:
+          path: data.FRONTEND_HOST
+          value: "https://app.example.com"
+
+  - it: should not render when backend is disabled
+    set:
+      backend.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

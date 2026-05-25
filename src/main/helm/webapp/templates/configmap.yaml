@@ -1,0 +1,12 @@
+{{- if .Values.backend.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "webapp.backend.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "webapp.backend.labels" . | nindent 4 }}
+data:
+  # Non-sensitive application config — variable names match fastapi/full-stack-fastapi-template config.py
+  {{- include "webapp.backend.configData" . | nindent 2 }}
+{{- end }}

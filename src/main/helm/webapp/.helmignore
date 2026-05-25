@@ -1,0 +1,27 @@
+# Patterns to ignore when building packages.
+#
+# Test suites live outside the chart in src/test/ (Java project layout), so
+# they are never included in the packaged .tgz.  The tests/ entry below is a
+# safety net in case a tests/ directory is accidentally placed inside the chart.
+tests/
+
+.DS_Store
+# Common VCS dirs
+.git/
+.gitignore
+.bzr/
+.bzrignore
+.hg/
+.hgignore
+.svn/
+# Common backup files
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+# Various IDEs
+.project
+.idea/
+*.tmproj
+.vscode/

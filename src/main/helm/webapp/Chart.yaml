@@ -1,0 +1,20 @@
+apiVersion: v2
+name: webapp
+description: >-
+  Enterprise-grade Helm chart for React (Nginx) + Python FastAPI + CloudNativePG
+  web applications. Follows fastapi/full-stack-fastapi-template conventions.
+  Requires the CloudNativePG operator (postgresql.cnpg.io/v1) to be pre-installed.
+type: application
+version: 0.0.0-dev  # placeholder — overridden at package time by Gradle (helm package --version)
+appVersion: "1.0.0"
+keywords:
+  - webapp
+  - react
+  - fastapi
+  - postgresql
+  - cloudnativepg
+sources:
+  - https://github.com/fastapi/full-stack-fastapi-template
+maintainers: []
+annotations:
+  category: webapp

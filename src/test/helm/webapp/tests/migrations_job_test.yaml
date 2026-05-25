@@ -1,0 +1,189 @@
+suite: Migrations Job
+templates:
+  - templates/migrations/job.yaml
+
+tests:
+  - it: should not render by default (disabled)
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render a Job when migrations are enabled
+    set:
+      migrations.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Job
+      - isAPIVersion:
+          of: batch/v1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-webapp-migrations
+
+  - it: should carry the correct Helm hook annotations
+    set:
+      migrations.enabled: true
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,pre-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-1"
+
+  - it: should use the backend image for the migration container
+    set:
+      migrations.enabled: true
+      backend.image.repository: myorg/backend
+      backend.image.tag: "2.0.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: myorg/backend:2.0.0
+
+  - it: should use the default prestart.sh command
+    set:
+      migrations.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command[0]
+          value: bash
+      - equal:
+          path: spec.template.spec.containers[0].command[1]
+          value: scripts/prestart.sh
+
+  - it: should accept a custom command override
+    set:
+      migrations.enabled: true
+      migrations.command:
+        - python
+        - -m
+        - alembic
+        - upgrade
+        - head
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command[0]
+          value: python
+      - equal:
+          path: spec.template.spec.containers[0].command[4]
+          value: head
+
+  - it: should have restartPolicy Never
+    set:
+      migrations.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+
+  - it: should inject all POSTGRES_* env vars from the CNPG app secret
+    set:
+      migrations.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_SERVER
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-webapp-db-app
+                key: host
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-webapp-db-app
+                key: password
+
+  - it: should mount the backend ConfigMap as envFrom
+    set:
+      migrations.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            configMapRef:
+              name: RELEASE-NAME-webapp-backend
+
+  - it: should mount existingSecret as envFrom when backend.existingSecret is set
+    set:
+      migrations.enabled: true
+      backend.existingSecret: app-secrets
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: app-secrets
+
+  - it: should inherit backend podSecurityContext when migrations.podSecurityContext is empty
+    set:
+      migrations.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1000
+
+  - it: should use custom podSecurityContext when explicitly set
+    set:
+      migrations.enabled: true
+      migrations.podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 2000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 2000
+
+  - it: should inherit backend resources when migrations.resources is empty
+    set:
+      migrations.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.cpu
+          value: 100m
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 512Mi
+
+  - it: should use custom resource overrides when migrations.resources is set
+    set:
+      migrations.enabled: true
+      migrations.resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.cpu
+          value: 50m
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 256Mi
+
+  - it: should respect activeDeadlineSeconds and backoffLimit
+    set:
+      migrations.enabled: true
+      migrations.activeDeadlineSeconds: 300
+      migrations.backoffLimit: 1
+    asserts:
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 300
+      - equal:
+          path: spec.backoffLimit
+          value: 1

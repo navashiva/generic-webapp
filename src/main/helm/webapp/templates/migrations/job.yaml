@@ -1,0 +1,107 @@
+{{- if .Values.migrations.enabled }}
+{{- /*
+Helm hook Job for database migrations and pre-start scripts.
+
+Hook lifecycle:
+  post-install  — runs after all chart resources are created on first install.
+                  Use `helm install --wait` so the CloudNativePG cluster is fully
+                  initialised (and its app secret exists) before this Job starts.
+  pre-upgrade   — runs before upgraded manifests are applied, ensuring migrations
+                  are applied before the new backend pods roll out.
+
+Delete policy:
+  before-hook-creation — deletes the previous Job before creating a new one,
+                         so failed Jobs don't block subsequent upgrades.
+  hook-succeeded       — deletes the Job after a successful run to keep the
+                         namespace tidy; failed Jobs are retained for log inspection.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "webapp.fullname" . }}-migrations
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "webapp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrations
+  annotations:
+    "helm.sh/hook": post-install,pre-upgrade
+    "helm.sh/hook-weight": {{ .Values.migrations.hookWeight | quote }}
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "webapp.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrations
+      {{- with .Values.migrations.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      {{- include "webapp.backend.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "webapp.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      securityContext:
+        {{- if not (empty .Values.migrations.podSecurityContext) }}
+        {{- toYaml .Values.migrations.podSecurityContext | nindent 8 }}
+        {{- else }}
+        {{- toYaml .Values.backend.podSecurityContext | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: migrations
+          image: {{ include "webapp.backend.image" . }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          {{- with .Values.migrations.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.migrations.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            {{- if .Values.database.enabled }}
+            {{- include "webapp.backend.databaseEnv" . | nindent 12 }}
+            {{- end }}
+            {{- with .Values.migrations.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          envFrom:
+            # Non-sensitive config (PROJECT_NAME, ENVIRONMENT, FIRST_SUPERUSER, etc.)
+            - configMapRef:
+                name: {{ include "webapp.backend.name" . }}
+            {{- if .Values.backend.existingSecret }}
+            # Sensitive config (SECRET_KEY, FIRST_SUPERUSER_PASSWORD)
+            # Required when migrations include initial_data.py seed scripts
+            - secretRef:
+                name: {{ .Values.backend.existingSecret }}
+            {{- end }}
+            {{- with .Values.migrations.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- if not (empty .Values.migrations.securityContext) }}
+            {{- toYaml .Values.migrations.securityContext | nindent 12 }}
+            {{- else }}
+            {{- toYaml .Values.backend.securityContext | nindent 12 }}
+            {{- end }}
+          {{- with (ternary .Values.backend.resources .Values.migrations.resources (empty .Values.migrations.resources)) }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.backend.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.backend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.backend.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

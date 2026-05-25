@@ -1,0 +1,514 @@
+# =============================================================================
+# Global settings — applied across all components
+# =============================================================================
+global:
+  # -- Override the container image registry for all components
+  imageRegistry: ""
+  # -- Global image pull secrets applied to all components
+  imagePullSecrets: []
+  # -- Override default StorageClass for all PVC provisioning
+  storageClass: ""
+  # -- Override .Chart.Name used in resource names
+  nameOverride: ""
+  # -- Override the fully-qualified release name used in resource names
+  fullnameOverride: ""
+
+# =============================================================================
+# Frontend — React SPA served by Nginx
+# =============================================================================
+frontend:
+  # -- Enable or disable the frontend Deployment and Service
+  enabled: true
+
+  image:
+    # -- Component-level registry; overrides global.imageRegistry
+    registry: ""
+    # -- Frontend image repository (replace with your React/Nginx image)
+    repository: "nginx"
+    # -- Image tag; defaults to .Chart.AppVersion when empty
+    tag: "stable-alpine"
+    # -- Image pull policy
+    pullPolicy: IfNotPresent
+    # -- Component-level pull secrets; merged with global.imagePullSecrets
+    pullSecrets: []
+
+  # -- Number of frontend pod replicas
+  replicaCount: 1
+
+  # -- Override the container ENTRYPOINT
+  command: []
+  # -- Override the container CMD / arguments
+  args: []
+
+  # -- Annotations added to each frontend Pod
+  podAnnotations: {}
+  # -- Extra labels added to each frontend Pod
+  podLabels: {}
+
+  # -- Pod-level security context
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 101   # nginx default user
+    runAsGroup: 101
+    fsGroup: 101
+
+  # -- Container-level security context.
+  # NOTE: Set readOnlyRootFilesystem: true only when tmpfs mounts are configured
+  # for nginx write paths (/var/cache/nginx, /var/run, /tmp) via extraVolumes.
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop: ["ALL"]
+
+  service:
+    # -- Kubernetes Service type
+    type: ClusterIP
+    # -- Service port exposed to the cluster
+    port: 80
+    # -- Container port the service forwards to
+    targetPort: 80
+    # -- Annotations for the frontend Service
+    annotations: {}
+
+  ingress:
+    # -- Enable an Ingress resource for the frontend
+    enabled: false
+    # -- IngressClass name (e.g. "nginx", "traefik", "alb")
+    className: ""
+    # -- Annotations for the frontend Ingress
+    annotations: {}
+    #   kubernetes.io/ingress.class: nginx
+    #   cert-manager.io/cluster-issuer: letsencrypt-prod
+    hosts:
+      - host: app.example.local
+        paths:
+          - path: /
+            pathType: Prefix
+    # -- TLS configuration for the frontend Ingress
+    tls: []
+    #   - secretName: app-tls
+    #     hosts:
+    #       - app.example.local
+
+  # -- Resource requests and limits
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+  autoscaling:
+    # -- Enable HorizontalPodAutoscaler for the frontend
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+
+  pdb:
+    # -- Enable PodDisruptionBudget for the frontend
+    enabled: false
+    # -- Minimum available pods during voluntary disruptions (int or percentage string)
+    minAvailable: 1
+
+  # -- Liveness probe — paths and thresholds are fully configurable
+  livenessProbe:
+    httpGet:
+      path: /
+      port: http
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+
+  # -- Readiness probe
+  readinessProbe:
+    httpGet:
+      path: /
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+
+  # -- Node selector for pod scheduling
+  nodeSelector: {}
+  # -- Tolerations for pod scheduling
+  tolerations: []
+  # -- Affinity rules for pod scheduling
+  affinity: {}
+  # -- Topology spread constraints for pod distribution
+  topologySpreadConstraints: []
+
+  # -- Additional environment variables injected into the frontend container
+  extraEnv: []
+  # - name: VITE_API_URL
+  #   value: "https://api.example.com"
+
+  # -- Additional envFrom sources (ConfigMapRef, SecretRef)
+  extraEnvFrom: []
+
+  # -- Additional volumes for the frontend Pod
+  extraVolumes: []
+
+  # -- Additional volume mounts for the frontend container
+  extraVolumeMounts: []
+
+# =============================================================================
+# Backend — Python FastAPI
+# Env var names follow fastapi/full-stack-fastapi-template (config.py)
+# =============================================================================
+backend:
+  # -- Enable or disable the backend Deployment and Service
+  enabled: true
+
+  image:
+    # -- Component-level registry; overrides global.imageRegistry
+    registry: ""
+    # -- Backend image repository (replace with your FastAPI image)
+    repository: "python"
+    # -- Image tag; defaults to .Chart.AppVersion when empty
+    tag: "3.11-slim"
+    # -- Image pull policy
+    pullPolicy: IfNotPresent
+    # -- Component-level pull secrets; merged with global.imagePullSecrets
+    pullSecrets: []
+
+  # -- Number of backend pod replicas
+  replicaCount: 1
+
+  # -- Override the container ENTRYPOINT
+  command: []
+  # -- Override the container CMD / arguments
+  args: []
+
+  # -- Annotations added to each backend Pod
+  podAnnotations: {}
+  # -- Extra labels added to each backend Pod
+  podLabels: {}
+
+  # -- Pod-level security context
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+
+  # -- Container-level security context
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop: ["ALL"]
+
+  service:
+    # -- Kubernetes Service type
+    type: ClusterIP
+    # -- Service port exposed to the cluster
+    port: 8000
+    # -- Container port the service forwards to
+    targetPort: 8000
+    # -- Annotations for the backend Service
+    annotations: {}
+
+  ingress:
+    # -- Enable an Ingress resource for the backend
+    enabled: false
+    # -- IngressClass name
+    className: ""
+    # -- Annotations for the backend Ingress
+    annotations: {}
+    hosts:
+      - host: api.example.local
+        paths:
+          - path: /api
+            pathType: Prefix
+    # -- TLS configuration for the backend Ingress
+    tls: []
+
+  # -- Resource requests and limits
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  autoscaling:
+    # -- Enable HorizontalPodAutoscaler for the backend
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+
+  pdb:
+    # -- Enable PodDisruptionBudget for the backend
+    enabled: false
+    # -- Minimum available pods during voluntary disruptions
+    minAvailable: 1
+
+  # -- Liveness probe — path and thresholds are fully configurable
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 20
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+
+  # -- Readiness probe
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+
+  # -- Non-sensitive application configuration.
+  # Rendered into a ConfigMap and injected as environment variables.
+  # Variable names match fastapi/full-stack-fastapi-template config.py exactly.
+  config:
+    # -- Application display name (PROJECT_NAME)
+    projectName: "Web Application"
+    # -- Deployment environment: local | staging | production (ENVIRONMENT)
+    environment: production
+    # -- FastAPI API version prefix (API_V1_STR)
+    apiV1Str: "/api/v1"
+    # -- Allowed CORS origins, comma-separated (BACKEND_CORS_ORIGINS)
+    corsOrigins: ""
+    # -- Access token TTL in minutes; 11520 = 8 days (ACCESS_TOKEN_EXPIRE_MINUTES)
+    accessTokenExpireMinutes: "11520"
+    # -- Initial superuser email address (FIRST_SUPERUSER)
+    firstSuperuser: "admin@example.com"
+    # -- Frontend host used in CORS and email links (FRONTEND_HOST)
+    frontendHost: "http://localhost"
+
+  # -- Name of an existing Kubernetes Secret containing sensitive values.
+  # Expected keys: SECRET_KEY, FIRST_SUPERUSER_PASSWORD
+  # Create it before installing this chart:
+  #   kubectl create secret generic <name> \
+  #     --from-literal=SECRET_KEY=$(openssl rand -hex 32) \
+  #     --from-literal=FIRST_SUPERUSER_PASSWORD=<password>
+  existingSecret: ""
+
+  database:
+    # -- Override the auto-computed CNPG app secret name ({cluster-name}-app).
+    # Set only when using an external database or a self-managed secret.
+    existingSecret: ""
+
+  # -- Node selector for pod scheduling
+  nodeSelector: {}
+  # -- Tolerations for pod scheduling
+  tolerations: []
+  # -- Affinity rules for pod scheduling
+  affinity: {}
+  # -- Topology spread constraints
+  topologySpreadConstraints: []
+
+  # -- Additional environment variables (appended after DB vars)
+  extraEnv: []
+  # -- Additional envFrom sources (ConfigMapRef, SecretRef)
+  extraEnvFrom: []
+  # -- Additional volumes for the backend Pod
+  extraVolumes: []
+  # -- Additional volume mounts for the backend container
+  extraVolumeMounts: []
+
+# =============================================================================
+# Migrations — Helm hook Job (post-install, pre-upgrade)
+# Uses the backend image; inherits backend DB env vars and ConfigMap.
+# Disabled by default — enable when your app requires Alembic migrations
+# or a pre-start script to run before the backend is deployed.
+# =============================================================================
+migrations:
+  # -- Enable the migration Job hook
+  enabled: false
+
+  # -- Container command to execute.
+  # For fastapi/full-stack-fastapi-template this runs:
+  #   python app/backend_pre_start.py  (DB connectivity check with retries)
+  #   alembic upgrade head             (apply pending migrations)
+  #   python app/initial_data.py       (seed initial data)
+  command: ["bash", "scripts/prestart.sh"]
+
+  # -- Additional arguments passed after command
+  args: []
+
+  # -- Annotations added to the migration Job's Pod
+  podAnnotations: {}
+
+  # -- Pod-level security context.
+  # Leave empty ({}) to inherit backend.podSecurityContext.
+  podSecurityContext: {}
+
+  # -- Container-level security context.
+  # Leave empty ({}) to inherit backend.securityContext.
+  securityContext: {}
+
+  # -- Resource requests/limits.
+  # Leave empty ({}) to inherit backend.resources.
+  resources: {}
+
+  # -- Maximum seconds the Job may run before being terminated
+  activeDeadlineSeconds: 600
+
+  # -- Number of Pod restart attempts before the Job is marked as failed
+  backoffLimit: 2
+
+  # -- Helm hook weight; lower values run before higher ones
+  hookWeight: "-1"
+
+  # -- Additional environment variables for the migration container
+  extraEnv: []
+
+  # -- Additional envFrom sources for the migration container
+  extraEnvFrom: []
+
+# =============================================================================
+# Database — CloudNativePG Cluster (postgresql.cnpg.io/v1)
+# The CloudNativePG operator must be installed in the cluster before deploying.
+# Install: https://cloudnative-pg.io/documentation/current/installation_upgrade/
+# =============================================================================
+database:
+  # -- Enable or disable the CloudNativePG Cluster resource
+  enabled: true
+
+  # -- Override the auto-computed cluster name ({fullname}-db)
+  name: ""
+
+  # -- Number of PostgreSQL instances.
+  # Use 3 for HA production deployments (one primary + two standbys).
+  instances: 1
+
+  # -- CloudNativePG PostgreSQL container image
+  imageName: "ghcr.io/cloudnative-pg/postgresql:18"
+
+  storage:
+    # -- PVC size for the PostgreSQL data volume
+    size: 10Gi
+    # -- StorageClass for the data PVC; overrides global.storageClass when set
+    storageClass: ""
+
+  walStorage:
+    # -- Enable a dedicated PVC for WAL files (recommended for production I/O isolation)
+    enabled: false
+    # -- PVC size for WAL storage
+    size: 2Gi
+    # -- StorageClass for the WAL PVC
+    storageClass: ""
+
+  bootstrap:
+    initdb:
+      # -- Name of the application database created on bootstrap
+      database: app
+      # -- Owner role for the application database.
+      # CNPG creates a matching secret: {cluster-name}-app
+      owner: app
+      # -- Database encoding
+      encoding: UTF8
+      # -- Collation locale
+      localeCollate: "en_US.UTF-8"
+      # -- Ctype locale
+      localeCtype: "en_US.UTF-8"
+
+  # -- Reference to an existing Secret for the PostgreSQL superuser password.
+  # CNPG auto-generates the secret when name is empty.
+  superuserSecret:
+    name: ""
+
+  postgresql:
+    # -- PostgreSQL server parameter overrides (postgresql.conf)
+    parameters: {}
+    # e.g.:
+    #   max_connections: "200"
+    #   shared_buffers: "256MB"
+
+    # -- Additional pg_hba rules appended to CNPG defaults
+    pg_hba: []
+
+  # -- CPU and memory resources for each PostgreSQL instance pod
+  resources: {}
+  # e.g.:
+  #   requests:
+  #     cpu: 250m
+  #     memory: 512Mi
+  #   limits:
+  #     cpu: 1000m
+  #     memory: 1Gi
+
+  # -- Affinity rules for PostgreSQL pod placement
+  affinity: {}
+
+  # -- Tolerations for PostgreSQL pod scheduling
+  tolerations: []
+
+  # -- Topology spread constraints (recommended: spread across nodes/zones in HA mode)
+  topologySpreadConstraints: []
+
+  monitoring:
+    # -- Enable Prometheus PodMonitor for PostgreSQL metrics.
+    # Requires the Prometheus Operator CRDs to be installed.
+    enablePodMonitor: false
+
+# =============================================================================
+# Combined Ingress — single host, path-based routing
+# Use this when frontend and backend share the same domain.
+# /api  → backend   (more-specific prefix, matched first)
+# /     → frontend  (catch-all)
+#
+# Requires an Ingress controller in the cluster. For Docker Desktop:
+#   kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.1/deploy/static/provider/cloud/deploy.yaml
+#
+# Per-component ingresses (frontend.ingress / backend.ingress) are intended
+# for separate-domain deployments and should be left disabled when using this.
+# =============================================================================
+ingress:
+  # -- Enable the combined path-based Ingress
+  enabled: false
+  # -- IngressClass name. Use "nginx" for ingress-nginx.
+  className: "nginx"
+  # -- Annotations for the Ingress resource
+  annotations: {}
+  # -- Hostname to match. Must resolve to the ingress controller's external IP.
+  # For Docker Desktop add to /etc/hosts:  127.0.0.1  example.com
+  host: "example.com"
+  # -- TLS configuration. Leave empty for plain HTTP.
+  tls: []
+  #   - secretName: example-com-tls
+  #     hosts:
+  #       - example.com
+
+# =============================================================================
+# Service Account
+# =============================================================================
+serviceAccount:
+  # -- Create a dedicated ServiceAccount for this release
+  create: true
+  # -- Override the auto-computed ServiceAccount name
+  name: ""
+  # -- Annotations for the ServiceAccount (e.g. IRSA, Workload Identity)
+  annotations: {}
+  # -- Disable auto-mounting the service account token into pods
+  automountServiceAccountToken: false
+
+# =============================================================================
+# Network Policy (disabled by default)
+# When enabled, enforces least-privilege traffic rules:
+#   - DB port 5432: only backend and migrations pods may connect
+#   - Backend port: only frontend pods (and Ingress traffic) may connect
+# =============================================================================
+networkPolicy:
+  # -- Enable NetworkPolicy resources
+  enabled: false

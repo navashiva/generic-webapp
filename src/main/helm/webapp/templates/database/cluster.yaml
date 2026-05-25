@@ -1,0 +1,86 @@
+{{- if .Values.database.enabled }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "webapp.database.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "webapp.database.labels" . | nindent 4 }}
+spec:
+  # Number of PostgreSQL instances (primary + standbys).
+  # Use 3 for HA: one primary and two synchronous standbys.
+  instances: {{ .Values.database.instances }}
+
+  imageName: {{ .Values.database.imageName }}
+
+  # Bootstrap: create the application database and owner role.
+  # CNPG generates the secret {cluster-name}-app with connection details.
+  bootstrap:
+    initdb:
+      database: {{ .Values.database.bootstrap.initdb.database }}
+      owner: {{ .Values.database.bootstrap.initdb.owner }}
+      encoding: {{ .Values.database.bootstrap.initdb.encoding }}
+      localeCollate: {{ .Values.database.bootstrap.initdb.localeCollate | quote }}
+      localeCtype: {{ .Values.database.bootstrap.initdb.localeCtype | quote }}
+
+  # Primary data volume
+  storage:
+    size: {{ .Values.database.storage.size }}
+    {{- $dataStorageClass := coalesce .Values.database.storage.storageClass .Values.global.storageClass }}
+    {{- if $dataStorageClass }}
+    storageClass: {{ $dataStorageClass }}
+    {{- end }}
+
+  {{- if .Values.database.walStorage.enabled }}
+  # Dedicated WAL volume — isolates WAL I/O from data I/O (recommended for production)
+  walStorage:
+    size: {{ .Values.database.walStorage.size }}
+    {{- $walStorageClass := coalesce .Values.database.walStorage.storageClass .Values.global.storageClass }}
+    {{- if $walStorageClass }}
+    storageClass: {{ $walStorageClass }}
+    {{- end }}
+  {{- end }}
+
+  {{- if .Values.database.superuserSecret.name }}
+  # Use a pre-existing secret for the postgres superuser password.
+  # CNPG auto-generates the secret when this is omitted.
+  superuserSecret:
+    name: {{ .Values.database.superuserSecret.name }}
+  {{- end }}
+
+  {{- if or .Values.database.postgresql.parameters .Values.database.postgresql.pg_hba }}
+  postgresql:
+    {{- if .Values.database.postgresql.parameters }}
+    parameters:
+      {{- toYaml .Values.database.postgresql.parameters | nindent 6 }}
+    {{- end }}
+    {{- if .Values.database.postgresql.pg_hba }}
+    pg_hba:
+      {{- toYaml .Values.database.postgresql.pg_hba | nindent 6 }}
+    {{- end }}
+  {{- end }}
+
+  {{- if .Values.database.resources }}
+  resources:
+    {{- toYaml .Values.database.resources | nindent 4 }}
+  {{- end }}
+
+  {{- if .Values.database.affinity }}
+  affinity:
+    {{- toYaml .Values.database.affinity | nindent 4 }}
+  {{- end }}
+
+  {{- if .Values.database.tolerations }}
+  tolerations:
+    {{- toYaml .Values.database.tolerations | nindent 4 }}
+  {{- end }}
+
+  {{- if .Values.database.topologySpreadConstraints }}
+  topologySpreadConstraints:
+    {{- toYaml .Values.database.topologySpreadConstraints | nindent 4 }}
+  {{- end }}
+
+  monitoring:
+    # Emits a PodMonitor resource when true (requires prometheus-operator CRDs)
+    enablePodMonitor: {{ .Values.database.monitoring.enablePodMonitor }}
+{{- end }}

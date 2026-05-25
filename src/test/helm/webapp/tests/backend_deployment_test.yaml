@@ -1,0 +1,182 @@
+suite: Backend Deployment
+templates:
+  - templates/backend/deployment.yaml
+
+tests:
+  - it: should render a Deployment by default
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-webapp-backend
+
+  - it: should carry a checksum/config annotation to trigger rollout on ConfigMap change
+    asserts:
+      - isNotNull:
+          path: spec.template.metadata.annotations["checksum/config"]
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/config"]
+          pattern: "^[a-f0-9]{64}$"
+
+  - it: should inject all five POSTGRES_* env vars from the CNPG app secret
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_SERVER
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-webapp-db-app
+                key: host
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_USER
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-webapp-db-app
+                key: username
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-webapp-db-app
+                key: password
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_DB
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-webapp-db-app
+                key: dbname
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_PORT
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-webapp-db-app
+                key: port
+
+  - it: should use a custom DB secret when backend.database.existingSecret is set
+    set:
+      backend.database.existingSecret: external-db-secret
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_SERVER
+            valueFrom:
+              secretKeyRef:
+                name: external-db-secret
+                key: host
+
+  - it: should omit DB env vars when database is disabled
+    set:
+      database.enabled: false
+    asserts:
+      - isNull:
+          path: spec.template.spec.containers[0].env
+
+  - it: should mount the ConfigMap as envFrom for non-sensitive config
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            configMapRef:
+              name: RELEASE-NAME-webapp-backend
+
+  - it: should not mount any secretRef when existingSecret is not set
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef: {}
+          any: true
+
+  - it: should mount existingSecret as envFrom when set
+    set:
+      backend.existingSecret: release-app-secrets
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: release-app-secrets
+
+  - it: should use probe paths from values — default is /health
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /health
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /health
+
+  - it: should accept a custom probe path without template changes
+    set:
+      backend.livenessProbe.httpGet.path: /api/v1/utils/health-check/
+      backend.readinessProbe.httpGet.path: /api/v1/utils/health-check/
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /api/v1/utils/health-check/
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /api/v1/utils/health-check/
+
+  - it: should apply pod-level security context
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1000
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 1000
+
+  - it: should apply container-level security context
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - contains:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          content: ALL
+
+  - it: should set resource requests and limits
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.cpu
+          value: 100m
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 256Mi
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+          value: 500m
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 512Mi
+
+  - it: should omit replicas field when HPA is enabled
+    set:
+      backend.autoscaling.enabled: true
+    asserts:
+      - isNull:
+          path: spec.replicas
+
+  - it: should not render when backend is disabled
+    set:
+      backend.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

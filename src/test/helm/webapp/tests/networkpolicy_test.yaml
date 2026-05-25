@@ -1,0 +1,145 @@
+suite: NetworkPolicy
+templates:
+  - templates/networkpolicy.yaml
+
+tests:
+  - it: should not render any policies by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render the database policy when networkPolicy and database are enabled
+    set:
+      networkPolicy.enabled: true
+      frontend.enabled: false   # keep to single document for simpler assertions
+      backend.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-webapp-database
+
+  - it: database policy should target CNPG cluster pods via cnpg.io/cluster label
+    set:
+      networkPolicy.enabled: true
+      frontend.enabled: false
+      backend.enabled: false
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels["cnpg.io/cluster"]
+          value: RELEASE-NAME-webapp-db
+
+  - it: database policy should allow ingress from backend pods on port 5432
+    set:
+      networkPolicy.enabled: true
+      frontend.enabled: false
+      backend.enabled: false
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: webapp
+                app.kubernetes.io/instance: RELEASE-NAME
+                app.kubernetes.io/component: backend
+      - equal:
+          path: spec.ingress[0].ports[0].port
+          value: 5432
+
+  - it: database policy should allow ingress from migration pods on port 5432
+    set:
+      networkPolicy.enabled: true
+      frontend.enabled: false
+      backend.enabled: false
+    asserts:
+      - contains:
+          path: spec.ingress[1].from
+          content:
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: webapp
+                app.kubernetes.io/instance: RELEASE-NAME
+                app.kubernetes.io/component: migrations
+      - equal:
+          path: spec.ingress[1].ports[0].port
+          value: 5432
+
+  - it: should render two policies when all components are enabled
+    set:
+      networkPolicy.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: backend policy should target backend pods
+    set:
+      networkPolicy.enabled: true
+    documentIndex: 1
+    asserts:
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-webapp-backend
+      - equal:
+          path: spec.podSelector.matchLabels["app.kubernetes.io/component"]
+          value: backend
+
+  - it: backend policy should allow ingress from frontend pods
+    set:
+      networkPolicy.enabled: true
+    documentIndex: 1
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: webapp
+                app.kubernetes.io/instance: RELEASE-NAME
+                app.kubernetes.io/component: frontend
+
+  - it: backend policy should allow egress to CNPG cluster on port 5432
+    set:
+      networkPolicy.enabled: true
+    documentIndex: 1
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            to:
+              - podSelector:
+                  matchLabels:
+                    cnpg.io/cluster: RELEASE-NAME-webapp-db
+            ports:
+              - protocol: TCP
+                port: 5432
+
+  - it: backend policy should allow DNS egress on UDP 53 and TCP 53
+    set:
+      networkPolicy.enabled: true
+    documentIndex: 1
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            ports:
+              - protocol: UDP
+                port: 53
+              - protocol: TCP
+                port: 53
+
+  - it: should only render database policy when backend or frontend is disabled
+    set:
+      networkPolicy.enabled: true
+      frontend.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-webapp-database

@@ -1,0 +1,90 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- if .Values.database.enabled }}
+---
+# Restrict database ingress: only backend and migration pods may reach port 5432.
+# Applied to CNPG cluster pods via the cnpg.io/cluster label set by the operator.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "webapp.fullname" . }}-database
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "webapp.database.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ include "webapp.database.name" . }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # Allow backend pods
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "webapp.backend.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    # Allow migrations job pods
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "webapp.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: migrations
+      ports:
+        - protocol: TCP
+          port: 5432
+{{- end }}
+{{- if and .Values.backend.enabled .Values.frontend.enabled }}
+---
+# Restrict backend ingress: allow frontend pods; allow open ingress when backend
+# has its own Ingress resource (ingress controllers use varied namespace labels).
+# Restrict backend egress: DNS + database only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "webapp.fullname" . }}-backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "webapp.backend.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "webapp.backend.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow frontend → backend
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "webapp.frontend.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.backend.service.targetPort }}
+    {{- if .Values.backend.ingress.enabled }}
+    # Open ingress when the backend exposes its own Ingress resource
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.backend.service.targetPort }}
+    {{- end }}
+  egress:
+    # DNS
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.database.enabled }}
+    # CloudNativePG cluster
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "webapp.database.name" . }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    {{- end }}
+{{- end }}
+{{- end }}

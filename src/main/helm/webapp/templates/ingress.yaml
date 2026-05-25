@@ -1,0 +1,52 @@
+{{/*
+Combined Ingress — routes all traffic for a single host:
+  /api*  →  backend service
+  /*     →  frontend service
+
+Use this instead of (or alongside) the per-component ingresses when both
+services share the same domain. Path specificity ensures /api matches first.
+*/}}
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "webapp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "webapp.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    {{- toYaml .Values.ingress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          {{- if .Values.backend.enabled }}
+          # More-specific path first — matched before the catch-all below.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "webapp.backend.name" . }}
+                port:
+                  number: {{ .Values.backend.service.port }}
+          {{- end }}
+          {{- if .Values.frontend.enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "webapp.frontend.name" . }}
+                port:
+                  number: {{ .Values.frontend.service.port }}
+          {{- end }}
+{{- end }}

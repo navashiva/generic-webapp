@@ -1,0 +1,145 @@
+# =============================================================================
+# Helm CI/CD
+# =============================================================================
+#
+# Trigger: every push to any branch (tag pushes are excluded by the
+#          `branches` filter so a helmTag push does not loop back).
+#
+# Jobs:
+#   check   — lint + template render + unit tests  (every branch, every push)
+#   publish — package → Artifactory → GitHub Release → git tag
+#             (main and release/* only, after check passes)
+#
+# Required repository secrets (Settings → Secrets → Actions):
+#   ARTIFACTORY_URL       https://your-instance.jfrog.io
+#   ARTIFACTORY_USERNAME  deployer
+#   ARTIFACTORY_PASSWORD  API key or password
+#
+# GITHUB_TOKEN is supplied automatically by GitHub Actions (contents: write
+# is declared on the publish job so it can create releases and push tags).
+# =============================================================================
+
+name: Helm CI/CD
+
+on:
+  push:
+    branches:
+      - '**'          # all branch pushes; tag pushes are not matched
+
+# ── Concurrency ───────────────────────────────────────────────────────────────
+# check  — cancel in-progress runs for the same branch (fast feedback).
+# publish — serialise; never cancel a release that is already in flight.
+# Defined per-job below rather than at workflow level so the two jobs get
+# different cancel-in-progress behaviour.
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # check — quality gate, runs on every branch push
+  # ───────────────────────────────────────────────────────────────────────────
+  check:
+    name: Lint · Test
+    runs-on: ubuntu-latest
+
+    concurrency:
+      group: check-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # full history — needed for git tag scanning in resolveChartVersion()
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: gradle         # caches ~/.gradle between runs
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Install helm-unittest plugin
+        run: |
+          helm plugin install --verify=false \
+            https://github.com/helm-unittest/helm-unittest
+
+      - name: Lint & Test
+        run: ./gradlew check
+        # Runs: helmLint → helmTest (helm template --debug) → helmUnitTest (84 tests)
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # publish — package, publish to Artifactory, create GitHub Release, tag HEAD
+  #           runs only on main and release/* after check passes
+  # ───────────────────────────────────────────────────────────────────────────
+  publish:
+    name: Package · Publish · Release · Tag
+    runs-on: ubuntu-latest
+    needs: check
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
+
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false   # serialise — never interrupt a release mid-flight
+
+    permissions:
+      contents: write             # create GitHub releases + push git tags
+      packages: write             # push to GitHub Packages OCI registry (ghcr.io)
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: gradle
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Install helm-unittest plugin
+        run: |
+          helm plugin install --verify=false \
+            https://github.com/helm-unittest/helm-unittest
+
+      - name: Configure git identity
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # ── Build ────────────────────────────────────────────────────────────
+      - name: Package chart
+        run: ./gradlew helmPackage helmSourceArchive
+        # Produces:
+        #   build/helm/webapp-<version>.tgz
+        #   build/helm/webapp-<version>-source.zip
+
+      # ── GitHub Packages ──────────────────────────────────────────────────
+      - name: Publish to GitHub Packages
+        run: ./gradlew helmPublishGitHub
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # GITHUB_ACTOR and GITHUB_REPOSITORY_OWNER are set automatically by GitHub Actions
+
+      # ── Git tag ──────────────────────────────────────────────────────────
+      # Tag before the GitHub Release so the Release API finds the annotated
+      # tag already on the remote instead of creating a lightweight one.
+      - name: Tag release
+        run: ./gradlew helmTag -PhelmTagPush=true
+        # Creates an annotated tag (git tag -a) and pushes it to origin.
+        # Push is skipped automatically with a warning on non-main/release
+        # branches — the branch guard in helmTag provides a safety net even
+        # though this step only runs when the outer `if` passes.
+
+      # ── GitHub Release ───────────────────────────────────────────────────
+      - name: Create GitHub Release
+        run: ./gradlew helmRelease
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # GITHUB_REPOSITORY is set automatically by GitHub Actions
